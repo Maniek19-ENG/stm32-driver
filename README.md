@@ -1,7 +1,7 @@
-# STM32 Firmware — Real-Time Sensor Driver (MPU-6050, bare metal)
+# STM32 Firmware – Real-Time Sensor Driver (MPU-6050, bare metal)
 
 Interrupt-driven driver for the **MPU-6050** 6-axis IMU on an
-**STM32F103** ("Blue Pill"), written in **bare-metal embedded C** — no
+**STM32F103** ("Blue Pill"), written in **bare-metal embedded C** – no
 HAL, no CubeMX, no vendor startup files. Every register access is written
 against the STM32F103 reference manual (RM0008), including the clock tree,
 I2C peripheral, EXTI and the vector table.
@@ -14,18 +14,18 @@ I2C peripheral, EXTI and the vector table.
 
 ## Highlights
 
-- **Interrupt-driven acquisition** — the MPU-6050 asserts its INT pin at
+- **Interrupt-driven acquisition** – the MPU-6050 asserts its INT pin at
   100 Hz; EXTI1 sets a flag and the burst read happens in the main loop.
-  I2C never runs in interrupt context, keeping ISR latency deterministic
-  (< 1 µs of work in the handler).
-- **Robust I2C master** — every bus primitive has a hard timeout; NACK,
+  I2C never runs in interrupt context, keeping the handler down to
+  setting a flag and a counter.
+- **Robust I2C master** – every bus primitive has a hard timeout; NACK,
   bus error and arbitration loss are handled; `i2c_bus_recover()` clocks
   a stuck slave free after an unexpected MCU reset.
-- **Coherent samples** — all 14 data registers are read in one burst so
+- **Coherent samples** – all 14 data registers are read in one burst so
   accel/gyro/temperature always belong to the same sample instant.
-- **No dynamic memory, no libc** — integer-only scaling (milli-g,
+- **No dynamic memory, no libc** – integer-only scaling (milli-g,
   milli-dps), tiny UART formatter, fits easily in 64 KiB flash / 20 KiB RAM.
-- **From-scratch bring-up** — custom register header, C startup code,
+- **From-scratch bring-up** – custom register header, C startup code,
   vector table and linker script are all part of the repo.
 
 ## Hardware
@@ -69,12 +69,27 @@ python3 -m ziglang cc -target thumb-freestanding-eabi -mcpu=cortex_m3 \
     src/*.c -o firmware.elf
 ```
 
-## Timing validation
+## Testing on an emulated Cortex-M3
 
-The 100 Hz data-ready rate and I2C timing were validated with a logic
-analyser (sigrok/PulseView) — capture methodology, measured SCL frequency
-and ISR-to-read latency are documented in
-[docs/DESIGN.md](docs/DESIGN.md).
+`tests/emulate.py` runs the compiled ELF on an emulated CPU, with a simulated
+MPU-6050 and STM32 peripherals around it:
+
+```bash
+pip install ziglang unicorn pyelftools
+python3 tests/emulate.py
+```
+
+| Scenario | Result |
+|---|---|
+| Normal run, 2 s | every sample printed once, all values match the raw data the sensor sent |
+| I2C reads | one 14-byte burst per sample, only the last byte not acknowledged |
+| Sensor missing | reports a bus error and stops |
+| Wrong chip ID | reports it and stops |
+| Sensor freezes mid-transfer holding SDA low | bus is freed, sampling resumes after 2 to 3 lost samples |
+| Sensor never lets go | firmware does not hang, it reports a rate of 0 |
+
+This checks the logic and the error handling. It says nothing about signal
+quality or real timing: the project has not been measured on a physical board.
 
 ## Project layout
 
@@ -91,7 +106,8 @@ and ISR-to-read latency are documented in
 │   ├── mpu6050.c               sensor driver + EXTI1 ISR
 │   ├── uart.c                  USART1 logging, no libc
 │   └── main.c                  demo application
-└── docs/DESIGN.md              design notes & logic analyser validation
+├── tests/emulate.py            firmware test on an emulated CPU
+└── docs/DESIGN.md              design notes
 ```
 
 ## Porting notes / RTOS
@@ -103,4 +119,4 @@ I2C transactions already run in thread context.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT – see [LICENSE](LICENSE).
