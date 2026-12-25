@@ -8,7 +8,7 @@
  * hang the firmware; i2c_bus_recover() clocks the bus free if a slave is
  * holding SDA low (a classic I2C failure mode after an MCU reset).
  *
- * Timing verified with a logic analyser - see docs/DESIGN.md.
+ * Exercised by tests/emulate.py, including a slave that freezes mid-transfer.
  */
 #include "stm32f103_regs.h"
 #include "system.h"
