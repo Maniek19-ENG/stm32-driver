@@ -18,23 +18,23 @@ MPU-6050 INT ──▶ EXTI1 ISR (set flag, ~10 cycles) ──▶ main loop:
 ```
 
 Design rule: **no bus transactions in interrupt context.** An I2C read at
-400 kHz takes ~400 µs — running it in the ISR would block every lower-
+400 kHz takes ~400 µs – running it in the ISR would block every lower-
 priority interrupt for that long. The ISR only sets a flag and increments
 a counter; the WFI-based main loop wakes on the interrupt and does the
 work. This is the standard "deferred processing" pattern and maps 1:1
 onto an RTOS semaphore + task.
 
 Trade-off: if the loop is ever busy for more than 10 ms a sample is
-skipped (flag is binary, not a queue). At 100 Hz with a ~1 ms work budget
-this never happens; the per-second `rate=` log line proves it — and would
-immediately reveal it if it ever regressed.
+skipped (flag is binary, not a queue). At 100 Hz the work takes about 7 ms,
+most of it printing, so there is room. The per-second `rate=` log line shows
+at once if samples start to go missing.
 
 ## I2C driver details
 
 - 400 kHz fast mode, duty 2:1: `CCR = 36 MHz / (3 × 400 kHz) = 30`,
   `TRISE` from the 300 ns fast-mode limit.
 - Single-byte and (N>1)-byte reads follow the exact ACK/STOP sequencing
-  from RM0008 §26.3.3 — the single-byte case (NACK before clearing ADDR)
+  from RM0008 §26.3.3 – the single-byte case (NACK before clearing ADDR)
   is a classic source of subtle bugs.
 - All waits are bounded (5 ms). Errors surface as typed status codes,
   never as hangs.
@@ -42,25 +42,26 @@ immediately reveal it if it ever regressed.
   SCL is bit-banged up to 9 pulses until the slave releases the bus
   (I2C-bus specification §3.1.16), then the peripheral is re-initialised.
 
-## Logic analyser validation
+## Expected timing
 
-Setup: 8-channel 24 MHz logic analyser (fx2lafw/sigrok) on SCL, SDA, INT
-and PA9 (UART), with PulseView's I2C and UART decoders.
+Calculated from the bus settings, not measured:
 
-Checks performed:
+| Step | Time |
+|---|---|
+| Sample period | 10 ms |
+| 14-byte burst at 400 kHz, with addressing | about 0.4 ms |
+| Printing one line (about 75 characters) at 115200 baud | about 6.5 ms |
 
-| Measurement                        | Expected     | Measured (typ.) |
-|------------------------------------|--------------|-----------------|
-| SCL frequency                      | 400 kHz      | ~395 kHz        |
-| INT period                         | 10.0 ms      | 10.0 ms         |
-| INT edge → start of I2C read       | < 100 µs     | ~15 µs          |
-| 14-byte burst read duration        | ~420 µs      | ~430 µs         |
-| Samples lost over 60 s             | 0            | 0               |
+Printing is the slowest part of the cycle and leaves about 3 ms of margin per
+sample. A higher sample rate needs a faster UART, shorter lines or DMA.
 
-The INT-to-read latency confirms the deferred-processing design meets the
-real-time budget with two orders of magnitude of margin at 100 Hz.
+## Testing
+
+`tests/emulate.py` executes the compiled firmware on an emulated Cortex-M3
+against a simulated sensor. See the README for the scenarios. No logic analyser
+or oscilloscope measurements have been made.
 
 ## Memory footprint
 
-Compiled with `-Os`: ~4.5 KiB flash, ~120 B static RAM (plus stack).
-No heap; no libc.
+Built with `-Os` by Zig's Clang: 2.7 KB of flash and 12 bytes of static RAM,
+plus the stack. No heap, no libc.
